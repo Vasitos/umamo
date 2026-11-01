@@ -66,7 +66,7 @@ internal fun patchRectOf(uvs: FloatArray, pageWidth: Int, pageHeight: Int): IntA
  * @param Int        pageHeight The atlas page's pixel height.
  * @return CAffine The fitted transform (identity when there are no vertices).
  */
-internal fun fitAtlasPageToCanvasTransform(uvs: FloatArray, positions: FloatArray, pageWidth: Int, pageHeight: Int): CAffine {
+fun fitAtlasPageToCanvasTransform(uvs: FloatArray, positions: FloatArray, pageWidth: Int, pageHeight: Int): CAffine {
 	val vertexCount = minOf(uvs.size, positions.size) / 2
 
 	if (vertexCount == 0) {
