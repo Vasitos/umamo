@@ -19,6 +19,7 @@ Usage (via Gradle; -q suppresses Gradle's own build output, leaving only this to
   ./gradlew -q :cli:run --args="mesh <file> [<directory>] [options]"
   ./gradlew -q :cli:run --args="convert <in> <out>"
   ./gradlew -q :cli:run --args="diff <a> <b>"
+  ./gradlew -q :cli:run --args="local-positions-keeping-rest <before> <after> <drawable-id>..."
 
 Commands:
   dump <file>      Print a cmo3/moc3/artwork file's contents.  MOC3 defaults to printing
@@ -142,6 +143,10 @@ internal fun runCli(arguments: List<String>): Int {
 
 			"diff" -> {
 				runDiff(arguments.drop(1))
+			}
+
+			"local-positions-keeping-rest" -> {
+				runLocalPositionsKeepingRest(arguments.drop(1))
 			}
 
 			else -> {
