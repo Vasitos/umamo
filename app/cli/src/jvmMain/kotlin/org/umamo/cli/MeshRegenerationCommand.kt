@@ -53,11 +53,10 @@ internal fun runRegenerateDrawableMesh(arguments: List<String>): Int {
 	if (after.glues.any { glue -> glue.meshA == drawableId || glue.meshB == drawableId }) {
 		throw CliUsageException("glued drawable regeneration is not supported: $drawableId")
 	}
-	if (after.drawables.none { drawable -> drawable.id == drawableId }) {
-		throw CliUsageException("No destination drawable: $drawableId")
-	}
+	val afterMesh = after.drawables.firstOrNull { drawable -> drawable.id == drawableId }?.mesh
+		?: throw CliUsageException("No destination drawable: $drawableId")
 
-	val placement = fitAtlasPageToCanvasTransform(beforeMesh.uvs, beforeMesh.positions, atlasWidth, atlasHeight)
+	val placement = fitAtlasPageToCanvasTransform(afterMesh.uvs, beforeMesh.positions, atlasWidth, atlasHeight)
 	val vertexCount = generated.vertexCount
 	val uvs = FloatArray(generated.positions.size)
 	val canvas = FloatArray(generated.positions.size)
@@ -66,8 +65,8 @@ internal fun runRegenerateDrawableMesh(arguments: List<String>): Int {
 		val y = generated.positions[2 * vertex + 1]
 		uvs[2 * vertex] = (x0 + x) / atlasWidth
 		uvs[2 * vertex + 1] = (y0 + y) / atlasHeight
-		canvas[2 * vertex] = placement.m00 * x + placement.m01 * y + placement.m02
-		canvas[2 * vertex + 1] = placement.m10 * x + placement.m11 * y + placement.m12
+		canvas[2 * vertex] = placement.m00 * (x0 + x) + placement.m01 * (y0 + y) + placement.m02
+		canvas[2 * vertex + 1] = placement.m10 * (x0 + x) + placement.m11 * (y0 + y) + placement.m12
 	}
 
 	val local = canvasToParentSpaceFor(after)(drawableId, canvas)
