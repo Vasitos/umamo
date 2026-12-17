@@ -19,6 +19,7 @@ Usage (via Gradle; -q suppresses Gradle's own build output, leaving only this to
   ./gradlew -q :cli:run --args="mesh <file> [<directory>] [options]"
   ./gradlew -q :cli:run --args="convert <in> <out>"
   ./gradlew -q :cli:run --args="diff <a> <b>"
+  ./gradlew -q :cli:run --args="pack-uma <model.moc3|model3.json> <out.uma>"
   ./gradlew -q :cli:run --args="local-positions-keeping-rest <before> <after> <drawable-id>..."
   ./gradlew -q :cli:run --args="regenerate-drawable-mesh <before> <after> <drawable-id> <art.png> <atlas-width> <atlas-height> <x0> <y0> <x1> <y1>"
   ./gradlew -q :cli:run --args="drawable-mesh-json <model> <drawable-id>..."
@@ -145,6 +146,18 @@ internal fun runCli(arguments: List<String>): Int {
 
 			"diff" -> {
 				runDiff(arguments.drop(1))
+			}
+
+			"pack-uma" -> {
+				runPackUma(arguments.drop(1))
+			}
+
+			"export-uma" -> {
+				runExportUma(arguments.drop(1))
+			}
+
+			"render-poses" -> {
+				runRenderPoses(arguments.drop(1))
 			}
 
 			"local-positions-keeping-rest" -> {

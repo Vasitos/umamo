@@ -1,6 +1,7 @@
 package org.umamo.cli
 
-import org.umamo.render.localPositionsKeepingRest
+import org.umamo.render.RehomedChildren
+import org.umamo.render.childrenRehomed
 import org.umamo.runtime.model.DrawableId
 
 /** Prints current and rest-preserving local bases for unkeyed drawables as JSON. */
@@ -24,11 +25,11 @@ internal fun runLocalPositionsKeepingRest(arguments: List<String>): Int {
 		}
 	}
 
-	val converted = localPositionsKeepingRest(before, after, drawableIds)
-	val missing = drawableIds.filterNot(converted::containsKey)
-	if (missing.isNotEmpty()) {
-		throw CliUsageException("Could not preserve rest space for: ${missing.joinToString { id -> id.raw }}")
+	val converted = childrenRehomed(before, after, RehomedChildren(drawables = drawableIds))
+	if (converted.unconvertedDrawables.isNotEmpty()) {
+		throw CliUsageException("Could not preserve rest space for: ${converted.unconvertedDrawables.joinToString { id -> id.raw }}")
 	}
+	val convertedDrawables = converted.model.drawables.associateBy { drawable -> drawable.id }
 
 	println(buildString {
 		append('{')
@@ -40,7 +41,7 @@ internal fun runLocalPositionsKeepingRest(arguments: List<String>): Int {
 			append(":{\"existing\":")
 			appendFloatArray(drawables.getValue(drawableId).mesh!!.localPositions)
 			append(",\"keepingRest\":")
-			appendFloatArray(converted.getValue(drawableId))
+			appendFloatArray(convertedDrawables.getValue(drawableId).mesh!!.localPositions)
 			append('}')
 		}
 		append('}')
