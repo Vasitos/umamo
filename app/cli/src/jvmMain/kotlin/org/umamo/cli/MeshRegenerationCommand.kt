@@ -5,7 +5,7 @@ import org.umamo.format.art.alphaChannel
 import org.umamo.interop.art.mesh.ArtMeshPreset
 import org.umamo.interop.art.mesh.generateArtMesh
 import org.umamo.interop.art.mesh.meshCoversOpaquePixels
-import org.umamo.interop.cmo3.fitAtlasPageToCanvasTransform
+import org.umamo.interop.cmo3.export.fitAtlasPageToCanvasTransform
 import org.umamo.render.canvasToParentSpaceFor
 import org.umamo.render.eval.DrawableSpaceResolver
 import org.umamo.render.eval.worldToCanvas
