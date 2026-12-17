@@ -119,13 +119,13 @@ private fun buildMipPyramid(bi: BufferedImage): MipPyramid {
 }
 
 /**
- * Runs `render-poses <in.uma> <poses.json> <out_dir> [--size=768] [--crop=full|upper|shoulders]`.
+ * Runs `render-poses <in.uma> <poses.json> <out_dir> [--size=768] [--crop=full|upper|shoulders] [--metrics-out=bounds.json] [--hide-parts=PartA,PartB]`.
  * Evaluates every pose via Umamo's real CpuDeformationEvaluator (exact warp/rotation/opacity/drawOrder)
  * and rasterizes crisp mipmapped+bilinear PNG previews with full Live2D clipping masks and blend modes.
  */
 internal fun runRenderPoses(arguments: List<String>): Int {
 	if (arguments.size < 3) {
-		throw CliUsageException("Usage: render-poses <in.uma> <poses.json> <out_dir> [--size=768] [--crop=full|upper|shoulders]")
+		throw CliUsageException("Usage: render-poses <in.uma> <poses.json> <out_dir> [--size=768] [--crop=full|upper|shoulders] [--metrics-out=path.json] [--hide-parts=PartA,PartB]")
 	}
 
 	val umaFile = File(arguments[0])
@@ -133,11 +133,17 @@ internal fun runRenderPoses(arguments: List<String>): Int {
 	val outDir = File(arguments[2])
 	var outSize = 768
 	var cropMode = "full" // "full", "upper", or "shoulders"
+	var metricsOutFile: File? = null
+	val hiddenParts = mutableSetOf<String>()
 
 	for (arg in arguments.drop(3)) {
 		when {
 			arg.startsWith("--size=") -> outSize = arg.removePrefix("--size=").toInt()
 			arg.startsWith("--crop=") -> cropMode = arg.removePrefix("--crop=")
+			arg.startsWith("--metrics-out=") -> metricsOutFile = File(arg.removePrefix("--metrics-out="))
+			arg.startsWith("--hide-parts=") -> hiddenParts.addAll(
+				arg.removePrefix("--hide-parts=").split(",").map { it.trim() }.filter { it.isNotEmpty() },
+			)
 			else -> throw CliUsageException("Unknown option: $arg")
 		}
 	}
@@ -146,6 +152,20 @@ internal fun runRenderPoses(arguments: List<String>): Int {
 	val model = UmaDocumentBridge.modelOf(doc)
 	val docPages = UmaDocumentBridge.pagesOf(doc)
 	val pageSet = docPages.pageSet ?: throw CliUsageException("UMA has no stored render pages: ${umaFile.path}")
+
+	// Build set of drawable IDs hidden via --hide-parts (walks all parts in doc.puppet?.parts)
+	val hiddenDrawableIds = mutableSetOf<String>()
+	if (hiddenParts.isNotEmpty()) {
+		val partById = doc.puppet?.parts.orEmpty().associateBy { it.id }
+		fun collect(pid: String) {
+			val part = partById[pid] ?: return
+			for (ch in part.children.orEmpty()) {
+				ch.drawable?.let { hiddenDrawableIds.add(it) }
+				ch.part?.let { collect(it) }
+			}
+		}
+		for (hp in hiddenParts) collect(hp)
+	}
 
 	// Build premultiplied mipmap pyramids once per texture page for crisp anti-aliased lineart
 	val pagePyramids = pageSet.pageBytes.map { bytes ->
@@ -203,6 +223,8 @@ internal fun runRenderPoses(arguments: List<String>): Int {
 	val oy = (outSize - vh * scale) * 0.5f
 
 	val invLn2 = 1f / ln(2f)
+	val metricsPosesJson = if (metricsOutFile != null) StringBuilder() else null
+	var metricsPoseCount = 0
 
 	for ((poseName, poseElem) in posesRoot) {
 		val paramMap = poseElem.jsonObject.entries.associate { (k, v) ->
@@ -210,6 +232,53 @@ internal fun runRenderPoses(arguments: List<String>): Int {
 		}
 		val geom = evaluator.evaluate(model, paramMap)
 		val orderedIds = renderOrder(model.renderRoot, geom.drawOrder)
+
+		if (metricsPosesJson != null) {
+			if (metricsPoseCount > 0) metricsPosesJson.append(",\n")
+			metricsPoseCount++
+			metricsPosesJson.append("    \"").append(poseName).append("\": {")
+			var firstD = true
+			for (did in orderedIds) {
+				if (did.raw in hiddenDrawableIds) continue
+				val op = geom.opacity[did] ?: continue
+				if (op <= 0.05f) continue
+				val verts = geom.worldPositions[did] ?: continue
+				if (verts.size < 2) continue
+				var dMinX = Float.POSITIVE_INFINITY; var dMaxX = Float.NEGATIVE_INFINITY
+				var dMinY = Float.POSITIVE_INFINITY; var dMaxY = Float.NEGATIVE_INFINITY
+				var sx = 0.0; var sy = 0.0; var n = 0
+				var vi = 0
+				while (vi + 1 < verts.size) {
+					val wx = verts[vi]; val wy = verts[vi + 1]
+					if (wx < dMinX) dMinX = wx; if (wx > dMaxX) dMaxX = wx
+					if (wy < dMinY) dMinY = wy; if (wy > dMaxY) dMaxY = wy
+					sx += wx; sy += wy; n++
+					vi += 2
+				}
+				if (n == 0) continue
+				val cx = sx / n; val cy = sy / n
+				val pMinX = (dMinX - vx0) * scale + ox
+				val pMaxX = (dMaxX - vx0) * scale + ox
+				val pMinY = (vy1 - dMaxY) * scale + oy
+				val pMaxY = (vy1 - dMinY) * scale + oy
+				if (!firstD) metricsPosesJson.append(",")
+				firstD = false
+				metricsPosesJson.append("\"").append(did.raw).append("\":{")
+					.append("\"op\":").append("%.3f".format(java.util.Locale.US, op))
+					.append(",\"wx0\":").append("%.2f".format(java.util.Locale.US, dMinX))
+					.append(",\"wx1\":").append("%.2f".format(java.util.Locale.US, dMaxX))
+					.append(",\"wy0\":").append("%.2f".format(java.util.Locale.US, dMinY))
+					.append(",\"wy1\":").append("%.2f".format(java.util.Locale.US, dMaxY))
+					.append(",\"cx\":").append("%.2f".format(java.util.Locale.US, cx))
+					.append(",\"cy\":").append("%.2f".format(java.util.Locale.US, cy))
+					.append(",\"px0\":").append("%.1f".format(java.util.Locale.US, pMinX))
+					.append(",\"px1\":").append("%.1f".format(java.util.Locale.US, pMaxX))
+					.append(",\"py0\":").append("%.1f".format(java.util.Locale.US, pMinY))
+					.append(",\"py1\":").append("%.1f".format(java.util.Locale.US, pMaxY))
+					.append("}")
+			}
+			metricsPosesJson.append("}")
+		}
 
 		val fb = IntArray(outSize * outSize)
 		// Soft neutral light-lavender/cream studio backdrop so dark & white clothes both pop clearly
@@ -283,6 +352,7 @@ internal fun runRenderPoses(arguments: List<String>): Int {
 		}
 
 		for (did in orderedIds) {
+			if (did.raw in hiddenDrawableIds) continue
 			val op = geom.opacity[did] ?: continue
 			if (op <= 0.01f) continue
 			val verts = geom.worldPositions[did] ?: continue
@@ -405,6 +475,12 @@ internal fun runRenderPoses(arguments: List<String>): Int {
 		val outFile = File(outDir, "$poseName.png")
 		ImageIO.write(outImg, "PNG", outFile)
 		println("Rendered pose '$poseName' -> ${outFile.path}")
+	}
+	if (metricsOutFile != null && metricsPosesJson != null) {
+		metricsOutFile.parentFile?.mkdirs()
+		val header = "{\n  \"size\": $outSize,\n  \"crop\": \"$cropMode\",\n  \"viewBox\": [${viewBox.joinToString(", ") { "%.3f".format(java.util.Locale.US, it) }}],\n  \"scale\": ${"%.6f".format(java.util.Locale.US, scale)},\n  \"ox\": ${"%.3f".format(java.util.Locale.US, ox)},\n  \"oy\": ${"%.3f".format(java.util.Locale.US, oy)},\n  \"poses\": {\n$metricsPosesJson\n  }\n}\n"
+		metricsOutFile.writeText(header)
+		println("Wrote pose world-space metrics -> ${metricsOutFile.path}")
 	}
 	return 0
 }
